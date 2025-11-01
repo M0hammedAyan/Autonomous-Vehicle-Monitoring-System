@@ -1,0 +1,7 @@
+langchain-ollama
+langchain-core
+langchain
+PyPDF2
+faiss-cpu
+scikit-learn
+numpy

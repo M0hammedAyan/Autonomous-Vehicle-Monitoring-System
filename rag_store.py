@@ -10,7 +10,12 @@ try:
 except Exception:
     FAISS = None
 
-import faiss
+# FAISS may not be available in some environments (notably plain Windows installs).
+# Try to import it, but fall back to None and allow a numpy-based search implementation.
+try:
+    import faiss
+except Exception:
+    faiss = None
 
 class _LocalFAISSIndex:
     """A tiny FAISS index wrapper that stores vectors and documents and performs similarity search.
@@ -20,18 +25,51 @@ class _LocalFAISSIndex:
         # vectors: list or numpy array of shape (n, d)
         self.vectors = np.asarray(vectors).astype('float32')
         self.documents = documents
+        # dimension
         self.d = self.vectors.shape[1] if len(self.vectors.shape) > 1 else 1
-        self.index = faiss.IndexFlatL2(self.d)
-        self.index.add(self.vectors)
+
+        # If faiss is available, use it for fast nearest-neighbor search.
+        # Otherwise we'll fall back to a simple numpy-based L2 search (slower but pure-python).
+        if faiss is not None:
+            try:
+                self.index = faiss.IndexFlatL2(self.d)
+                self.index.add(self.vectors)
+                self._use_faiss = True
+            except Exception:
+                # If faiss import succeeded but building the index fails for some reason,
+                # fall back to numpy search.
+                self.index = None
+                self._use_faiss = False
+        else:
+            self.index = None
+            self._use_faiss = False
 
     def similarity_search(self, query_vector, k=3):
         q = np.asarray(query_vector).astype('float32').reshape(1, -1)
-        D, I = self.index.search(q, k)
         results = []
-        for idx in I[0]:
-            if idx < 0 or idx >= len(self.documents):
-                continue
-            results.append(self.documents[idx])
+        if self._use_faiss and self.index is not None:
+            D, I = self.index.search(q, k)
+            for idx in I[0]:
+                if idx < 0 or idx >= len(self.documents):
+                    continue
+                results.append(self.documents[idx])
+            return results
+
+        # Numpy fallback: compute L2 distances and return top-k
+        # This is O(n * d) per query but doesn't require external native deps.
+        # Handle edge cases: empty vectors
+        if self.vectors.size == 0:
+            return []
+        # compute squared L2 distances
+        diff = self.vectors - q
+        dists = np.sum(diff * diff, axis=1)
+        # get top-k smallest distances
+        k = min(k, len(dists))
+        idxs = np.argpartition(dists, k - 1)[:k]
+        # sort the returned indices by distance
+        idxs = idxs[np.argsort(dists[idxs])]
+        for idx in idxs:
+            results.append(self.documents[int(idx)])
         return results
 
 try:
@@ -50,13 +88,26 @@ class _TfidfEmbeddingsAdapter:
         self.vectorizer = TfidfVectorizer()
 
     def embed_documents(self, texts):
-        X = self.vectorizer.fit_transform(texts)
+        try:
+            X = self.vectorizer.fit_transform(texts)
+        except ValueError:
+            # This can happen when all documents are empty or contain only stop-words.
+            # Return zero vectors with dimension 1 as a safe fallback.
+            return [np.zeros(1, dtype=np.float32) for _ in texts]
         # Convert to dense float32 numpy vectors
         return [np.asarray(row.todense()).astype(np.float32).ravel() for row in X]
 
     def embed_query(self, text: str):
-        v = self.vectorizer.transform([text])
-        return np.asarray(v.todense()).astype(np.float32).ravel()
+        try:
+            v = self.vectorizer.transform([text])
+        except Exception:
+            # If vectorizer has no vocabulary yet or transform fails, return zero vector
+            return np.zeros(1, dtype=np.float32)
+        arr = np.asarray(v.todense()).astype(np.float32).ravel()
+        # If the result is empty (possible when vocabulary is empty), return a single zero
+        if arr.size == 0:
+            return np.zeros(1, dtype=np.float32)
+        return arr
 try:
     from langchain.schema import Document
 except Exception:

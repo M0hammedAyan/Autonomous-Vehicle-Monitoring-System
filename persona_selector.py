@@ -1,17 +1,18 @@
 # persona_selector.py
 
-def select_persona(question: str) -> str:
+def select_persona(user_input: str) -> str:
     """
     Decide which persona should respond based on the question content.
     Returns 'huda' or 'hadi'.
     """
-    q = question.lower()
+    q = user_input.lower()
 
     # Hadi keywords (technical / safety)
     technical_keywords = [
         "engine", "battery", "oil", "spark plug", "diagnose",
         "check", "brake", "transmission", "fault code",
-        "warning light", "maintenance", "service", "repair"
+        "warning light", "maintenance", "service", "repair",
+        "tire", "car", "vehicle", "noise", "overheat"
     ]
 
     # Huda keywords (emotional / feelings / frustration)
@@ -30,15 +31,3 @@ def select_persona(question: str) -> str:
 
     # Default fallback
     return "hadi"
-
-
-def select_persona(user_input):
-    """
-    Simple keyword-based persona selection:
-    - Hadi for technical/car questions
-    - Huda for emotional/other questions
-    """
-    car_keywords = ["engine", "brake", "oil", "battery", "tire", "car", "vehicle", "noise", "overheat", "diagnose"]
-    if any(word in user_input.lower() for word in car_keywords):
-        return "hadi"
-    return "huda"

@@ -1,5 +1,6 @@
 # assistant_core.py
 from langchain_ollama import OllamaLLM
+
 from langchain_core.prompts import ChatPromptTemplate
 
 class ChatBot:
